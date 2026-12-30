@@ -1,0 +1,67 @@
+name: Robotech installer developer previews
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  macos-preview:
+    name: Build preview (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test shared native messaging approval and permission policy
+        run: node --test apps/robotech-mcp/native-messaging.test.cjs
+      - name: Build and smoke-test unsigned macOS package
+        run: bash scripts/build-robotech-macos-installer.sh
+      - name: Upload installer and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: Robotech-Setup-macos-${{ matrix.arch }}
+          path: |
+            dist/installers/Robotech-Setup-macos-${{ matrix.arch }}.pkg
+            dist/installers/Robotech-Setup-macos-${{ matrix.arch }}.pkg.sha256
+          if-no-files-found: error
+          retention-days: 7
+  windows-preview:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test shared native messaging approval and permission policy
+        run: node --test apps/robotech-mcp/native-messaging.test.cjs
+      - name: Build unsigned Windows preview
+        shell: powershell
+        run: |
+          & ./scripts/build-lotek-native-installer.ps1 -NodePath (Get-Command node).Source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e "const fs=require('fs'),crypto=require('crypto');const p='dist/installers/Robotech-Setup.exe';fs.writeFileSync(p+'.sha256',crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')+'  Robotech-Setup.exe'+String.fromCharCode(10))"
+      - name: Upload installer and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: Robotech-Setup-windows-x64
+          path: |
+            dist/installers/Robotech-Setup.exe
+            dist/installers/Robotech-Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
